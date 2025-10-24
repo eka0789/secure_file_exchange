@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+{% block title %}Perbandingan Performa Enkripsi{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-lg-10 mx-auto">
+        <div class="card shadow-lg p-4">
+            <div class="card-body">
+                <h3 class="text-center mb-5">
+                    <i class="fas fa-tachometer-alt text-primary"></i>
+                    Analisis Performa Enkripsi
+                </h3>
+
+                <div class="alert alert-info text-center">
+                    <strong>Statistik berdasarkan {{ files|length }} file</strong> yang telah Anda unggah.
+                </div>
+
+                <div class="row g-4">
+                    <!-- Chart 1 -->
+                    <div class="col-lg-6">
+                        <div class="card h-100 border-0 shadow-sm">
+                            <div class="card-body d-flex flex-column">
+                                <h5 class="card-title text-center mb-4">
+                                    <i class="fas fa-stopwatch text-success"></i> Waktu Enkripsi
+                                </h5>
+                                <canvas id="encryptTimeChart"></canvas>
+                                <div class="mt-3 text-center">
+                                    <small class="text-muted">Rata-rata waktu enkripsi per algoritma (ms)</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chart 2 -->
+                    <div class="col-lg-6">
+                        <div class="card h-100 border-0 shadow-sm">
+                            <div class="card-body d-flex flex-column">
+                                <h5 class="card-title text-center mb-4">
+                                    <i class="fas fa-stopwatch text-warning"></i> Waktu Dekripsi
+                                </h5>
+                                <canvas id="decryptTimeChart"></canvas>
+                                <div class="mt-3 text-center">
+                                    <small class="text-muted">Rata-rata waktu dekripsi per algoritma (ms)</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chart 3 -->
+                    <div class="col-12">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body">
+                                <h5 class="card-title text-center mb-4">
+                                    <i class="fas fa-database text-info"></i> Ukuran File Terenkripsi
+                                </h5>
+                                <canvas id="sizeChart"></canvas>
+                                <div class="mt-3 text-center">
+                                    <small class="text-muted">Rata-rata ukuran ciphertext per algoritma (KB)</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabel Ringkasan -->
+                <div class="mt-5">
+                    <h5 class="mb-3"><i class="fas fa-table"></i> Ringkasan Statistik</h5>
+                    <div class="table-responsive">
+                        <table class="table table-bordered performance-table text-center">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Algoritma</th>
+                                    <th>Waktu Enkripsi (ms)</th>
+                                    <th>Waktu Dekripsi (ms)</th>
+                                    <th>Ukuran Ciphertext (KB)</th>
+                                    <th>Kesimpulan</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for algo in ['AES', 'DES', 'RC4'] %}
+                                {% set encrypt_avg = (stats[algo].encrypt|sum / stats[algo].encrypt|length)|round(2) if
+                                stats[algo].encrypt else 0 %}
+                                {% set decrypt_avg = (stats[algo].decrypt|sum / stats[algo].decrypt|length)|round(2) if
+                                stats[algo].decrypt else 0 %}
+                                {% set size_avg = (stats[algo].size|sum / stats[algo].size|length)|round(2) if
+                                stats[algo].size else 0 %}
+                                <tr>
+                                    <td><span class="badge badge-{{ algo|lower }} fs-6 px-3 py-2">{{ algo }}</span></td>
+                                    <td><strong>{{ encrypt_avg }}</strong> ms</td>
+                                    <td><strong>{{ decrypt_avg }}</strong> ms</td>
+                                    <td><strong>{{ size_avg }}</strong> KB</td>
+                                    <td>
+                                        {% if algo == 'RC4' %}<span class="text-success"><i class="fas fa-bolt"></i>
+                                            Tercepat</span>
+                                        {% elif algo == 'AES' %}<span class="text-primary"><i
+                                                class="fas fa-shield-alt"></i> Paling Aman</span>
+                                        {% else %}<span class="text-warning"><i class="fas fa-history"></i>
+                                            Legacy</span>{% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="text-center mt-4">
+                    <a href="{{ url_for('dashboard') }}" class="btn btn-outline-primary px-4">
+                        <i class="fas fa-arrow-left"></i> Kembali ke Dashboard
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- DATA JSON AMAN DI HTML -->
+<div id="performance-data" data-stats="{{ stats|tojson|safe }}" style="display: none;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+
+<script>
+    // BACA DATA DARI HTML (100% AMAN)
+    const dataElement = document.getElementById('performance-data');
+    const stats = JSON.parse(dataElement.dataset.stats || '{}');
+
+    const algorithms = ['AES', 'DES', 'RC4'];
+    const colors = {
+        AES: 'rgba(39, 174, 96, 0.8)',
+        DES: 'rgba(243, 156, 18, 0.8)',
+        RC4: 'rgba(52, 152, 219, 0.8)'
+    };
+
+    const avg = arr => arr.length > 0 ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : 0;
+
+    const encryptTimes = algorithms.map(algo => avg(stats[algo]?.encrypt || []));
+    const decryptTimes = algorithms.map(algo => avg(stats[algo]?.decrypt || []));
+    const sizes = algorithms.map(algo => avg(stats[algo]?.size || []));
+
+    // CHART 1
+    new Chart(document.getElementById('encryptTimeChart'), {
+        type: 'bar',
+        data: {
+            labels: algorithms,
+            datasets: [{
+                label: 'Waktu Enkripsi (ms)',
+                data: encryptTimes,
+                backgroundColor: algorithms.map(a => colors[a]),
+                borderColor: algorithms.map(a => colors[a].replace('0.8', '1')),
+                borderWidth: 2,
+                borderRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y} ms` } }
+            },
+            scales: { y: { beginAtZero: true }, x: { grid: { display: false } } }
+        }
+    });
+
+    // CHART 2
+    new Chart(document.getElementById('decryptTimeChart'), {
+        type: 'bar',
+        data: {
+            labels: algorithms,
+            datasets: [{
+                label: 'Waktu Dekripsi (ms)',
+                data: decryptTimes,
+                backgroundColor: algorithms.map(a => colors[a]),
+                borderColor: algorithms.map(a => colors[a].replace('0.8', '1')),
+                borderWidth: 2,
+                borderRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y} ms` } }
+            },
+            scales: { y: { beginAtZero: true }, x: { grid: { display: false } } }
+        }
+    });
+
+    // CHART 3
+    new Chart(document.getElementById('sizeChart'), {
+        type: 'doughnut',
+        data: {
+            labels: algorithms.map((a, i) => `${a} (${sizes[i]} KB)`),
+            datasets: [{
+                data: sizes,
+                backgroundColor: algorithms.map(a => colors[a]),
+                borderColor: '#fff',
+                borderWidth: 3,
+                hoverOffset: 10
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'bottom', labels: { padding: 20, usePointStyle: true } },
+                tooltip: { callbacks: { label: ctx => `${ctx.label.split(' (')[0]}: ${ctx.parsed} KB` } }
+            },
+            cutout: '65%'
+        }
+    });
+</script>
+
+<style>
+    canvas {
+        max-height: 280px !important;
+    }
+
+    .performance-table th,
+    .performance-table td {
+        vertical-align: middle;
+    }
+</style>
+{% endblock %}
